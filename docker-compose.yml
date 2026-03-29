@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+
+  # ─── PostgreSQL — persistent URL storage ───────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: url_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: urlshortener
+    volumes:
+      - pg_data:/var/lib/postgresql/data   # Data survives container restarts
+    ports:
+      - "5432:5432"                         # Expose for local debugging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ─── Redis — in-memory URL cache ───────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: url_redis
+    ports:
+      - "6379:6379"                         # Expose for local debugging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ─── API Instance 1 ────────────────────────────────────────────────────────
+  api1:
+    build: .
+    container_name: url_api1
+    env_file: .env
+    environment:
+      PORT: 3001
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── API Instance 2 ────────────────────────────────────────────────────────
+  api2:
+    build: .
+    container_name: url_api2
+    env_file: .env
+    environment:
+      PORT: 3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── API Instance 3 ────────────────────────────────────────────────────────
+  api3:
+    build: .
+    container_name: url_api3
+    env_file: .env
+    environment:
+      PORT: 3003
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ─── Nginx — load balancer (entry point for all traffic) ───────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: url_nginx
+    ports:
+      - "80:80"                             # All external traffic enters here
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - api1
+      - api2
+      - api3
+
+# Named volume so PostgreSQL data persists across `docker-compose down` restarts
+volumes:
+  pg_data:
